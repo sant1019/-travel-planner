@@ -576,7 +576,7 @@ html.fc174-2 [id^="modal-"]{max-height:calc(88vh / 1.3) !important}
         <div class="max-w-md mx-auto trip-room fc32-utility">
           <button id="member-header-badge" onclick="currentMember ? openMemberSettingsModal() : openSyncModal()" class="trip-member" title="團員設定" aria-label="目前身份與團員設定">尚未登入</button>
           <button onclick="openSyncModal()" class="fc32-room-link" aria-label="房間登入與同步設定"><i id="cloud-header-icon" class="fa-solid fa-cloud text-slate-300"></i><span id="room-name-display" class="trip-room-name">登入房間</span><span id="cloud-header-status" class="trip-sync-status">尚未連線</span></button>
-          <span id="test-version-badge" class="trip-version fc71-ver">FC-108</span>
+          <span id="test-version-badge" class="trip-version fc71-ver">FC-109</span>
         </div>
       </div>
     </header>
@@ -660,6 +660,10 @@ html.fc174-2 [id^="modal-"]{max-height:calc(88vh / 1.3) !important}
           <i class="fa-solid fa-wand-magic-sparkles"></i><span>固定行程設定與智慧排程</span>
         </button>
         <p class="text-[10px] text-slate-400 text-center">一次輸入固定活動，再依本次旅程期程設定日期與時間限制</p>
+        <div class="pt-2 flex items-center justify-center gap-3 flex-wrap">
+          <button type="button" onclick="fc109Clear('itinerary')" class="text-[11px] text-rose-600 font-bold border border-rose-200 bg-white rounded-xl px-3 py-2 active:scale-95"><i class="fa-regular fa-trash-can mr-1"></i>清空全部行程</button>
+          <button type="button" id="fc109-undo-itinerary" onclick="fc109Undo('itinerary')" class="hidden text-[11px] text-sky-700 font-bold underline">↩ 復原剛清空的行程</button>
+        </div>
 
       </div>
     </section>
@@ -684,6 +688,10 @@ html.fc174-2 [id^="modal-"]{max-height:calc(88vh / 1.3) !important}
       <div class="flex justify-between items-center">
         <span class="text-xs font-bold text-slate-600">口袋分類</span>
         <button onclick="openAddFavCatModal()" class="text-xs text-rose-600 font-bold hover:underline">+ 新增類別</button>
+      </div>
+      <div id="fc109-fav-tools" class="hidden flex items-center justify-end gap-3 flex-wrap">
+        <button type="button" id="fc109-undo-favorites" onclick="fc109Undo('favorites')" class="hidden text-[11px] text-sky-700 font-bold underline">↩ 復原剛清空的收藏</button>
+        <button type="button" onclick="fc109Clear('favorites')" class="text-[11px] text-rose-600 font-bold border border-rose-200 bg-white rounded-xl px-3 py-1.5 active:scale-95"><i class="fa-regular fa-trash-can mr-1"></i>清空全部收藏</button>
       </div>
 
       <div id="favorites-categories-list" class="space-y-3"></div>
@@ -8859,6 +8867,67 @@ window.fc166Save=async function(){
     if(tip&&ios&&!standalone)tip.classList.remove('hidden');
     if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   }catch(e){}
+})();
+</script>
+<script id="fc109-clear-js">
+(function(){
+  const KEY=k=>`fc109-undo-${k}-${typeof roomId==='string'?roomId:''}`;
+  const LABEL={itinerary:'行程',favorites:'收藏'};
+  function count(k){
+    try{
+      if(k==='itinerary'){const d=getStoredData('itinerary',defaultItineraryData)||{};let n=0;Object.values(d).forEach(v=>{if(v&&Array.isArray(v.items))n+=v.items.length});return {n,extra:getFixedActivities().length};}
+      const d=getStoredData('favorites',defaultFavoritesData)||[];return {n:d.reduce((t,c)=>t+((c.items||[]).length),0),extra:0};
+    }catch(e){return {n:0,extra:0};}
+  }
+  function showUndo(){
+    for(const k of ['itinerary','favorites']){
+      let has=false;try{has=!!localStorage.getItem(KEY(k));}catch(e){}
+      const el=document.getElementById('fc109-undo-'+k);if(el)el.classList.toggle('hidden',!has||!isOrganizer());
+    }
+    const t=document.getElementById('fc109-fav-tools');if(t)t.classList.toggle('hidden',!(typeof roomId==='string'&&roomId&&isOrganizer()));
+  }
+  window.fc109Clear=function(k){
+    if(!requireRoom())return;
+    if(!isOrganizer())return showToast('只有主辦人可以清空'+LABEL[k]);
+    const c=count(k);
+    if(!c.n&&!c.extra)return showToast('目前沒有可清空的'+LABEL[k]+'資料');
+    const what=k==='itinerary'?`全部 ${c.n} 筆團體行程${c.extra?`，以及 ${c.extra} 個固定行程設定`:''}（我的行程不受影響）`:`全部 ${c.n} 筆收藏店家／景點（含想去名單；類別名稱會保留）`;
+    const ans=prompt(`⚠️ 即將清空${what}。\n所有團員的畫面都會同步清空。\n\n確定請輸入「刪除」兩個字：`);
+    if(ans===null)return;
+    if(String(ans).trim()!=='刪除')return showToast('沒有輸入「刪除」，已取消');
+    try{
+      if(k==='itinerary'){
+        const data=getStoredData('itinerary',defaultItineraryData)||{},fixed=getFixedActivities();
+        try{localStorage.setItem(KEY(k),JSON.stringify({itinerary:data,fixedActivities:fixed}));}catch(e){}
+        const next={};Object.keys(data).forEach(d=>{next[d]={...(data[d]||{}),items:[]};});
+        pushStateToCloud('itinerary',next);pushStateToCloud('fixedActivities',[]);
+      }else{
+        const data=getStoredData('favorites',defaultFavoritesData)||[];
+        try{localStorage.setItem(KEY(k),JSON.stringify({favorites:data}));}catch(e){}
+        pushStateToCloud('favorites',data.map(cat=>({...cat,items:[]})));
+      }
+      showToast('已清空'+LABEL[k]+'（可按「復原」一次）');
+    }catch(e){showToast('清空失敗：'+(e&&e.message||e));}
+    showUndo();
+  };
+  window.fc109Undo=function(k){
+    if(!requireRoom())return;
+    if(!isOrganizer())return;
+    let raw=null;try{raw=localStorage.getItem(KEY(k));}catch(e){}
+    if(!raw)return showToast('沒有可復原的資料');
+    if(!confirm('要復原剛才清空的'+LABEL[k]+'嗎？'))return;
+    try{
+      const b=JSON.parse(raw);
+      if(k==='itinerary'){pushStateToCloud('itinerary',b.itinerary);pushStateToCloud('fixedActivities',b.fixedActivities||[]);}
+      else pushStateToCloud('favorites',b.favorites);
+      localStorage.removeItem(KEY(k));showToast('已復原'+LABEL[k]);
+    }catch(e){showToast('復原失敗');}
+    showUndo();
+  };
+  const _ri=window.renderItinerary,_rf=window.renderFavorites;
+  if(typeof renderItinerary==='function'){const o=renderItinerary;renderItinerary=function(){const r=o.apply(this,arguments);try{showUndo()}catch(e){}return r;};}
+  if(typeof renderFavorites==='function'){const o=renderFavorites;renderFavorites=function(){const r=o.apply(this,arguments);try{showUndo()}catch(e){}return r;};}
+  setTimeout(()=>{try{showUndo()}catch(e){}},800);
 })();
 </script>
 </body>
